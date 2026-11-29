@@ -59,6 +59,12 @@ func (r *BotRepository) InitDatabase(ctx context.Context) error {
 			chat_jid TEXT,
 			created_at TEXT
 		)`,
+		`CREATE TABLE IF NOT EXISTS reading_reminders (
+			user_id TEXT PRIMARY KEY,
+			chat_jid TEXT,
+			last_sent TEXT DEFAULT '',
+			created_at TEXT
+		)`,
 	}
 	for _, q := range queries {
 		if _, err := r.db.ExecContext(ctx, q); err != nil {
@@ -262,6 +268,53 @@ func (r *BotRepository) GetDMSubscription(ctx context.Context, userID string) (s
 		return "", nil
 	}
 	return chatJID, err
+}
+
+// Reading reminder methods
+func (r *BotRepository) SetReadingReminder(ctx context.Context, userID, chatJID string) error {
+	_, err := r.db.ExecContext(ctx, "INSERT INTO reading_reminders (user_id, chat_jid, last_sent, created_at) VALUES (?, ?, '', ?) ON CONFLICT(user_id) DO UPDATE SET chat_jid = excluded.chat_jid",
+		userID, chatJID, time.Now().Format(time.RFC3339))
+	return err
+}
+
+func (r *BotRepository) DeleteReadingReminder(ctx context.Context, userID string) error {
+	_, err := r.db.ExecContext(ctx, "DELETE FROM reading_reminders WHERE user_id = ?", userID)
+	return err
+}
+
+func (r *BotRepository) GetReadingReminder(ctx context.Context, userID string) (*domain.ReadingReminder, error) {
+	var rr domain.ReadingReminder
+	err := r.db.QueryRowContext(ctx, "SELECT user_id, chat_jid, IFNULL(last_sent, '') FROM reading_reminders WHERE user_id = ?", userID).
+		Scan(&rr.UserID, &rr.ChatJID, &rr.LastSent)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &rr, nil
+}
+
+func (r *BotRepository) ListReadingReminders(ctx context.Context) ([]*domain.ReadingReminder, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT user_id, chat_jid, IFNULL(last_sent, '') FROM reading_reminders")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []*domain.ReadingReminder
+	for rows.Next() {
+		var rr domain.ReadingReminder
+		if err := rows.Scan(&rr.UserID, &rr.ChatJID, &rr.LastSent); err != nil {
+			return nil, err
+		}
+		list = append(list, &rr)
+	}
+	return list, rows.Err()
+}
+
+func (r *BotRepository) MarkReadingReminderSent(ctx context.Context, userID, date string) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE reading_reminders SET last_sent = ? WHERE user_id = ?", date, userID)
+	return err
 }
 
 // DailyProgress methods

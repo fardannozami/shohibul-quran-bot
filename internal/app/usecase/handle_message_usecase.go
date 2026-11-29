@@ -112,6 +112,7 @@ func (uc *HandleMessageUsecase) handleHelp() string {
 	resp += "- `!target`: Lihat progress target komunitas\n"
 	resp += "- `#tafsir`: Ringkasan tafsir dari laporan terakhirmu, atau `#tafsir Al-Mulk 1-5`\n"
 	resp += "- Chat pribadi bot & ketik `#aktif`: tafsir dikirim via DM, bukan di grup\n"
+	resp += "- Chat pribadi bot & ketik `#pengingat`: pengingat baca Qur'an personal setiap hari\n"
 	resp += "- `!achievements`: Daftar pencapaian yang bisa diraih\n"
 	resp += "- `!cara`: Lihat bantuan ini lagi\n\n"
 	resp += "Semoga bermanfaat! Barakallahu fiikum. 🤍"
@@ -129,12 +130,25 @@ func (uc *HandleMessageUsecase) ExecuteDM(ctx context.Context, userID, name, mes
 		if err := uc.repo.SetDMSubscription(ctx, userID, chatJID); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("✅ Ahlan %s, DM sudah aktif.\n\nMulai sekarang ringkasan tafsir dari laporan bacaanmu di grup akan dikirim ke sini, jadi grup tetap rapi.\n\nKetik *#stop* kapan saja untuk menonaktifkan.", name), nil
+		return fmt.Sprintf("✅ Ahlan %s, DM sudah aktif.\n\nMulai sekarang ringkasan tafsir dari laporan bacaanmu di grup akan dikirim ke sini, jadi grup tetap rapi.\n\nMau diingatkan baca Qur'an tiap hari? Ketik *#pengingat*.\nKetik *#stop* kapan saja untuk menonaktifkan.", name), nil
+	case "#pengingat", "!pengingat", "pengingat", "#reminder", "!reminder":
+		if err := uc.repo.SetReadingReminder(ctx, userID, chatJID); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("🔔 Ahlan %s, pengingat baca Qur'an personal sudah aktif.\n\nInsyaAllah bot akan mengingatkanmu sekali sehari di jam acak antara 07.00–18.00. Kalau hari itu kamu sudah lapor bacaan di grup, pengingat tidak dikirim.\n\nKetik *#stoppengingat* untuk menonaktifkan.", name), nil
+	case "#stoppengingat", "!stoppengingat", "stop pengingat", "#stopreminder", "!stopreminder":
+		if err := uc.repo.DeleteReadingReminder(ctx, userID); err != nil {
+			return "", err
+		}
+		return "✅ Pengingat baca Qur'an personal dinonaktifkan.\nKetik *#pengingat* untuk mengaktifkan kembali.", nil
 	case "#stop", "!stop", "stop":
 		if err := uc.repo.DeleteDMSubscription(ctx, userID); err != nil {
 			return "", err
 		}
-		return "✅ DM dinonaktifkan. Bot tidak akan mengirim pesan pribadi lagi.\nKetik *#aktif* untuk mengaktifkan kembali.", nil
+		if err := uc.repo.DeleteReadingReminder(ctx, userID); err != nil {
+			return "", err
+		}
+		return "✅ DM dan pengingat personal dinonaktifkan. Bot tidak akan mengirim pesan pribadi lagi.\nKetik *#aktif* atau *#pengingat* untuk mengaktifkan kembali.", nil
 	}
 
 	if strings.HasPrefix(msg, "#tafsir") || strings.HasPrefix(msg, "!tafsir") {
@@ -145,7 +159,10 @@ func (uc *HandleMessageUsecase) ExecuteDM(ctx context.Context, userID, name, mes
 	if chat, _ := uc.repo.GetDMSubscription(ctx, userID); chat != "" {
 		return "", nil
 	}
-	return "🤖 *Shohibul Qur'an Bot*\n\nKetik *#aktif* agar ringkasan tafsir dari laporan bacaanmu di grup dikirim ke chat ini.\n\nPerintah lain:\n- `#tafsir Al-Mulk 1-5`: ringkasan tafsir ayat tertentu\n- `#stop`: nonaktifkan DM", nil
+	if rr, _ := uc.repo.GetReadingReminder(ctx, userID); rr != nil {
+		return "", nil
+	}
+	return "🤖 *Shohibul Qur'an Bot*\n\nPerintah di chat ini:\n- `#pengingat`: pengingat baca Qur'an personal setiap hari\n- `#aktif`: ringkasan tafsir dari laporan bacaanmu di grup dikirim ke chat ini\n- `#tafsir Al-Mulk 1-5`: ringkasan tafsir ayat tertentu\n- `#stoppengingat`: matikan pengingat personal\n- `#stop`: nonaktifkan semua pesan pribadi", nil
 }
 
 // tafsirFollowUp returns the line appended to a report reply: tafsir goes to

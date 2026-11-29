@@ -121,7 +121,8 @@ func TestHandleSetTarget(t *testing.T) {
 
 type dmMockRepo struct {
 	mockRepo
-	subs map[string]string
+	subs      map[string]string
+	reminders map[string]string
 }
 
 func (m *dmMockRepo) SetDMSubscription(ctx context.Context, userID, chatJID string) error {
@@ -139,7 +140,7 @@ func (m *dmMockRepo) GetDMSubscription(ctx context.Context, userID string) (stri
 }
 
 func TestExecuteDMOptIn(t *testing.T) {
-	repo := &dmMockRepo{subs: map[string]string{}}
+	repo := &dmMockRepo{subs: map[string]string{}, reminders: map[string]string{}}
 	uc := &HandleMessageUsecase{repo: repo}
 	ctx := context.Background()
 	userID, chat := "628123", "628123@s.whatsapp.net"
@@ -161,5 +162,56 @@ func TestExecuteDMOptIn(t *testing.T) {
 	uc.ExecuteDM(ctx, userID, "Alice", "#stop", chat)
 	if _, ok := repo.subs[userID]; ok {
 		t.Errorf("expected subscription removed")
+	}
+}
+
+func (m *dmMockRepo) SetReadingReminder(ctx context.Context, userID, chatJID string) error {
+	m.reminders[userID] = chatJID
+	return nil
+}
+
+func (m *dmMockRepo) DeleteReadingReminder(ctx context.Context, userID string) error {
+	delete(m.reminders, userID)
+	return nil
+}
+
+func (m *dmMockRepo) GetReadingReminder(ctx context.Context, userID string) (*domain.ReadingReminder, error) {
+	chat, ok := m.reminders[userID]
+	if !ok {
+		return nil, nil
+	}
+	return &domain.ReadingReminder{UserID: userID, ChatJID: chat}, nil
+}
+
+func TestExecuteDMReadingReminder(t *testing.T) {
+	repo := &dmMockRepo{subs: map[string]string{}, reminders: map[string]string{}}
+	uc := &HandleMessageUsecase{repo: repo}
+	ctx := context.Background()
+	userID, chat := "628123", "628123@s.whatsapp.net"
+
+	resp, _ := uc.ExecuteDM(ctx, userID, "Alice", "halo", chat)
+	if !strings.Contains(resp, "#pengingat") {
+		t.Errorf("expected reminder hint for new user, got %q", resp)
+	}
+
+	resp, _ = uc.ExecuteDM(ctx, userID, "Alice", "#Pengingat", chat)
+	if repo.reminders[userID] != chat || !strings.Contains(resp, "pengingat baca Qur'an personal sudah aktif") {
+		t.Errorf("expected reminder stored, got reminders=%v resp=%q", repo.reminders, resp)
+	}
+
+	if resp, _ = uc.ExecuteDM(ctx, userID, "Alice", "makasih", chat); resp != "" {
+		t.Errorf("expected no reply for reminder subscriber's chit-chat, got %q", resp)
+	}
+
+	uc.ExecuteDM(ctx, userID, "Alice", "#stoppengingat", chat)
+	if _, ok := repo.reminders[userID]; ok {
+		t.Errorf("expected reminder removed by #stoppengingat")
+	}
+
+	uc.ExecuteDM(ctx, userID, "Alice", "#pengingat", chat)
+	uc.ExecuteDM(ctx, userID, "Alice", "#aktif", chat)
+	uc.ExecuteDM(ctx, userID, "Alice", "#stop", chat)
+	if len(repo.reminders) != 0 || len(repo.subs) != 0 {
+		t.Errorf("expected #stop to remove everything, got subs=%v reminders=%v", repo.subs, repo.reminders)
 	}
 }
