@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/fardannozami/shohibul-quran-bot/internal/app/ramadhan"
 	"github.com/fardannozami/shohibul-quran-bot/internal/domain"
 	"github.com/fardannozami/shohibul-quran-bot/internal/parser"
 )
@@ -241,6 +242,7 @@ func (e *Engine) checkBadges(ctx context.Context, user *domain.User, todayProgre
 	checkAndGrant("📖 Hamalatul Qur'an — Luar biasa, membaca 2 juz dalam sehari", todayProgress.Pages >= 40)
 	checkAndGrant("📖 Khadimul Qur'an — Tabarakallah, membaca 3 juz dalam sehari!", todayProgress.Pages >= 60)
 	checkAndGrant("📖 Hafidzul Qur'an (Daily) — Allahu Akbar, membaca 5 juz dalam sehari!", todayProgress.Pages >= 100)
+	checkAndGrant(SiapRamadhanBadge, e.qualifiesSiapRamadhan(ctx, user.ID, groupID, time.Now()))
 
 	msg := ""
 	if len(newBadges) > 0 {
@@ -251,6 +253,33 @@ func (e *Engine) checkBadges(ctx context.Context, user *domain.User, todayProgre
 		msg += "\n\nSemoga menjadi amal jariyah dan syafaat di hari akhir 🤲"
 	}
 	return msg
+}
+
+// SiapRamadhanBadge is granted for staying consistent during the pre-Ramadhan warm-up.
+const SiapRamadhanBadge = "🌱 Siap Ramadhan — istiqamah tilawah di masa pemanasan Ramadhan"
+
+// qualifiesSiapRamadhan reports whether the user, during the warm-up period,
+// has been active on at least 80% of the warm-up days so far.
+func (e *Engine) qualifiesSiapRamadhan(ctx context.Context, userID, groupID string, now time.Time) bool {
+	start := ramadhan.StartDate()
+	warmupDays := ramadhan.WarmupDays()
+	if !ramadhan.InWarmup(start, now, warmupDays) {
+		return false
+	}
+	minDays := ramadhan.BadgeMinActiveDays(warmupDays)
+	if ramadhan.WarmupElapsed(start, now, warmupDays) < minDays {
+		return false
+	}
+	summaries, err := e.repo.GetReadingSummaryInRange(ctx, ramadhan.WarmupStart(start, warmupDays), now, groupID)
+	if err != nil {
+		return false
+	}
+	for _, s := range summaries {
+		if s.UserID == userID {
+			return s.ActiveDays >= minDays
+		}
+	}
+	return false
 }
 
 // HasTafsir reports whether a tafsir summarizer is configured.

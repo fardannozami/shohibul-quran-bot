@@ -359,6 +359,29 @@ func (r *BotRepository) GetTotalPagesInRange(ctx context.Context, start, end tim
 	return int(total.Int64), nil
 }
 
+func (r *BotRepository) GetReadingSummaryInRange(ctx context.Context, start, end time.Time, groupID string) ([]*domain.ReadingSummary, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT user_id, SUM(pages), COUNT(*) FROM daily_progress
+		WHERE group_id = ? AND date BETWEEN ? AND ? AND pages > 0
+		GROUP BY user_id
+		ORDER BY SUM(pages) DESC`,
+		groupID, start.Format("2006-01-02"), end.Format("2006-01-02"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []*domain.ReadingSummary
+	for rows.Next() {
+		var s domain.ReadingSummary
+		if err := rows.Scan(&s.UserID, &s.Pages, &s.ActiveDays); err != nil {
+			return nil, err
+		}
+		out = append(out, &s)
+	}
+	return out, rows.Err()
+}
+
 // Badge methods
 func (r *BotRepository) InsertBadge(ctx context.Context, badge *domain.BadgeLog) error {
 	_, err := r.db.ExecContext(ctx, "INSERT INTO badges (user_id, group_id, badge, created_at) VALUES (?, ?, ?, ?)",

@@ -11,6 +11,7 @@ import (
 
 	"github.com/fardannozami/shohibul-quran-bot/internal/app/gamification"
 	"github.com/fardannozami/shohibul-quran-bot/internal/app/motivation"
+	"github.com/fardannozami/shohibul-quran-bot/internal/app/ramadhan"
 	"github.com/fardannozami/shohibul-quran-bot/internal/domain"
 	"github.com/fardannozami/shohibul-quran-bot/internal/parser"
 )
@@ -80,11 +81,88 @@ func (uc *HandleMessageUsecase) Execute(ctx context.Context, userID, name, messa
 		return "🌙 *Hadist*\n\n" + uc.motEngine.GetRandomHadith(), nil
 	}
 
+	if strings.Contains(msg, "#persiapan") || strings.Contains(msg, "!persiapan") {
+		return ramadhan.ChecklistMessage(ramadhan.StartDate(), time.Now()), nil
+	}
+	if strings.Contains(msg, "#pemanasan") || strings.Contains(msg, "!pemanasan") {
+		return uc.handleWarmupLeaderboard(ctx, groupID, time.Now())
+	}
+
 	if strings.Contains(msg, "!cara") || strings.Contains(msg, "#cara") {
 		return uc.handleHelp(), nil
 	}
 
 	return "", nil
+}
+
+// handleWarmupLeaderboard shows the pre-Ramadhan warm-up challenge standings:
+// pages read and active days per member since the warm-up began.
+func (uc *HandleMessageUsecase) handleWarmupLeaderboard(ctx context.Context, groupID string, now time.Time) (string, error) {
+	start := ramadhan.StartDate()
+	warmupDays := ramadhan.WarmupDays()
+	warmupStart := ramadhan.WarmupStart(start, warmupDays)
+	minDays := ramadhan.BadgeMinActiveDays(warmupDays)
+
+	daysLeft := ramadhan.DaysUntil(start, now)
+	if daysLeft > warmupDays {
+		return fmt.Sprintf("🌱 *TANTANGAN PEMANASAN RAMADHAN* 🌱\n\n"+
+			"Insya Allah pemanasan dimulai *%s* (%d hari lagi) dan berlangsung %d hari sampai Ramadhan.\n"+
+			"Yang aktif tilawah minimal %d hari akan meraih badge *🌱 Siap Ramadhan*.\n\n"+
+			"Sambil menunggu, yuk cek `#persiapan` untuk checklist menyambut Ramadhan 🤲",
+			formatIndonesianDate(warmupStart), daysLeft-warmupDays, warmupDays, minDays), nil
+	}
+
+	end := now
+	if daysLeft < 1 {
+		end = start.AddDate(0, 0, -1)
+	}
+	elapsed := ramadhan.WarmupElapsed(start, now, warmupDays)
+
+	summaries, err := uc.repo.GetReadingSummaryInRange(ctx, warmupStart, end, groupID)
+	if err != nil {
+		return "", err
+	}
+
+	resp := "🌱 *KLASEMEN PEMANASAN RAMADHAN* 🌱\n"
+	resp += fmt.Sprintf("Hari ke-%d dari %d\n", elapsed, warmupDays)
+	resp += "━━━━━━━━━━━━━━━\n\n"
+
+	if len(summaries) == 0 {
+		resp += "Belum ada laporan di masa pemanasan. Yuk jadi yang pertama! 📖\n\n"
+	} else {
+		names := map[string]string{}
+		if users, err := uc.repo.GetAllUsers(ctx, groupID); err == nil {
+			for _, u := range users {
+				names[u.ID] = u.Name
+			}
+		}
+		medals := []string{"🥇", "🥈", "🥉"}
+		for i, s := range summaries {
+			if i >= 10 {
+				break
+			}
+			medal := fmt.Sprintf("%d.", i+1)
+			if i < 3 {
+				medal = medals[i]
+			}
+			name := names[s.UserID]
+			if name == "" {
+				name = s.UserID
+			}
+			resp += fmt.Sprintf("%s *%s*\n    %d halaman  •  %d/%d hari aktif\n\n", medal, name, s.Pages, s.ActiveDays, elapsed)
+		}
+	}
+
+	resp += "━━━━━━━━━━━━━━━\n"
+	resp += fmt.Sprintf("Aktif minimal %d hari = badge *🌱 Siap Ramadhan*\n", minDays)
+	resp += "Allahumma ballighna Ramadhan 🤲"
+	return resp, nil
+}
+
+var indonesianMonths = [...]string{"Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"}
+
+func formatIndonesianDate(t time.Time) string {
+	return fmt.Sprintf("%d %s %d", t.Day(), indonesianMonths[t.Month()-1], t.Year())
 }
 
 func (uc *HandleMessageUsecase) handleHelp() string {
@@ -113,6 +191,8 @@ func (uc *HandleMessageUsecase) handleHelp() string {
 	resp += "- `#tafsir`: Ringkasan tafsir dari laporan terakhirmu, atau `#tafsir Al-Mulk 1-5`\n"
 	resp += "- Chat pribadi bot & ketik `#aktif`: tafsir dikirim via DM, bukan di grup\n"
 	resp += "- Chat pribadi bot & ketik `#pengingat`: pengingat baca Qur'an personal setiap hari\n"
+	resp += "- `#persiapan`: Checklist persiapan menyambut Ramadhan\n"
+	resp += "- `#pemanasan`: Klasemen tantangan pemanasan pra-Ramadhan\n"
 	resp += "- `!achievements`: Daftar pencapaian yang bisa diraih\n"
 	resp += "- `!cara`: Lihat bantuan ini lagi\n\n"
 	resp += "Semoga bermanfaat! Barakallahu fiikum. 🤍"
@@ -426,6 +506,7 @@ func (uc *HandleMessageUsecase) handleAchievements(ctx context.Context) (string,
 	resp += "🔥  *Sahabat Qur'an*\n      Istiqomah 7 hari berturut-turut\n\n"
 	resp += "🌙  *Ahlul Qur'an*\n      Istiqomah 30 hari berturut-turut\n\n"
 	resp += "📖  *Khatam Juz*\n      Membaca 1 juz (20 halaman) dalam sehari\n\n"
+	resp += "🌱  *Siap Ramadhan*\n      Aktif tilawah minimal 80% hari di masa pemanasan Ramadhan\n\n"
 	resp += "━━━━━━━━━━━━━━━\n"
 	resp += "Terus istiqomah!\nSetiap huruf yang dibaca bernilai kebaikan 🤲"
 

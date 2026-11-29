@@ -88,6 +88,14 @@ Bot hanya merespon perintah berikut di dalam grup yang telah dikonfigurasi (`GRO
 | `#leaderboard` | Menampilkan klasemen streak, daftar yang "Keep Streak" 🔥 dan "Lose Streak" 💔. |
 | `#mystats` | Menampilkan statistik personal (streak, poin, achievements). |
 | `#achievements` | Menampilkan daftar semua achievement dan progress member. |
+| `#persiapan` | Checklist persiapan menyambut Ramadhan. |
+| `#pemanasan` | Klasemen tantangan pemanasan pra-Ramadhan (halaman & hari aktif). |
+
+### Persiapan Ramadhan 🌙
+- **Countdown & Checklist**: Mulai H-100, pesan pagi menampilkan countdown dan satu tips persiapan Ramadhan secara bergiliran.
+- **Milestone**: Pesan khusus di H-60, H-30, H-10, dan H-1 lengkap dengan rekap total tilawah grup.
+- **Tantangan Pemanasan**: Selama `RAMADHAN_WARMUP_DAYS` hari (default 60) sebelum Ramadhan, cek klasemen dengan `#pemanasan`. Yang aktif tilawah minimal 80% hari pemanasan meraih badge 🌱 *Siap Ramadhan*.
+- Atur tanggal 1 Ramadhan lewat `RAMADHAN_DATE` (default `2027-02-08`).
 
 ### Fitur Gamifikasi 🏅
 - **Points & Achievements**: Dapatkan poin dan badge unik dengan menjaga streak dan aktif melapor.

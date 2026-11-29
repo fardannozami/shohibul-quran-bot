@@ -4,14 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"math"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/fardannozami/shohibul-quran-bot/internal/app/kajian"
 	"github.com/fardannozami/shohibul-quran-bot/internal/app/motivation"
 	"github.com/fardannozami/shohibul-quran-bot/internal/app/prayer"
+	"github.com/fardannozami/shohibul-quran-bot/internal/app/ramadhan"
 	"github.com/fardannozami/shohibul-quran-bot/internal/app/sunnah"
 	"github.com/fardannozami/shohibul-quran-bot/internal/domain"
 	"go.mau.fi/whatsmeow"
@@ -21,7 +20,7 @@ import (
 
 // Nama slot notifikasi yang bisa dimatikan lewat ENV DISABLED_NOTIFS.
 const (
-	NotifPagi      = "pagi"      // 07:00 — ayat/hadist, kajian, countdown Ramadhan, pengingat dhuha
+	NotifPagi      = "pagi"      // 07:00 — ayat/hadist, kajian, countdown & persiapan Ramadhan, pengingat dhuha
 	NotifPengingat = "pengingat" // 18:00 — mention member yang belum laporan
 	NotifMalam     = "malam"     // 21:00 — sunnah tidur / malam Jum'at
 	NotifPersonal  = "personal"  // 07:00-18:00 (jam acak) — pengingat baca Qur'an via DM bagi yang opt-in
@@ -174,15 +173,53 @@ func (s *CronService) broadcast(ctx context.Context, msg string) {
 // dan pengingat dhuha menjadi satu pesan pagi.
 func (s *CronService) executeMorningDigest(ctx context.Context) {
 	log.Println("Executing morning digest...")
-	s.broadcast(ctx, s.buildMorningDigest(time.Now()))
+	now := time.Now()
+	digest := s.buildMorningDigest(now)
+	for _, gid := range s.groupIDs {
+		s.sendToGroup(ctx, gid, digest+s.milestoneRecap(ctx, gid, now), nil)
+	}
+}
+
+// milestoneRecap returns the group's reading recap appended to the morning
+// digest on Ramadhan milestone days (H-60/30/10/1), or "" on other days.
+func (s *CronService) milestoneRecap(ctx context.Context, gid string, now time.Time) string {
+	start := ramadhan.StartDate()
+	if ramadhan.MilestoneMessage(ramadhan.DaysUntil(start, now)) == "" {
+		return ""
+	}
+	from := ramadhan.WarmupStart(start, ramadhan.WarmupDays())
+	label := "Sejak masa pemanasan"
+	if now.Before(from) {
+		from = start.AddDate(0, 0, -ramadhan.CountdownHorizon)
+		label = "Sejak H-100"
+	}
+	pages, err := s.repo.GetTotalPagesInRange(ctx, from, now, gid)
+	if err != nil {
+		log.Printf("Failed to get milestone recap for %s: %v", gid, err)
+		return ""
+	}
+	if pages == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n\n📊 %s, grup ini sudah tilawah *%d halaman (≈%.1f juz)*. MasyaAllah, terus semangat!", label, pages, float64(pages)/20)
 }
 
 func (s *CronService) buildMorningDigest(now time.Time) string {
 	var b strings.Builder
 	b.WriteString("🌅 *Assalamu'alaikum, Shohibul Qur'an!*\n")
 
-	if line := ramadhanLine(ramadhanStartDate(), now); line != "" {
+	start := ramadhan.StartDate()
+	days := ramadhan.DaysUntil(start, now)
+	if milestone := ramadhan.MilestoneMessage(days); milestone != "" {
+		b.WriteString("\n" + milestone + "\n")
+	} else if line := ramadhan.CountdownLine(start, now); line != "" {
 		b.WriteString("\n" + line + "\n")
+	}
+	if warmupDays := ramadhan.WarmupDays(); days == warmupDays {
+		b.WriteString("\n" + ramadhan.WarmupAnnouncement(warmupDays) + "\n")
+	}
+	if days > 0 && days <= ramadhan.CountdownHorizon {
+		b.WriteString("\n✅ *Persiapan Ramadhan*\n" + ramadhan.TipOfDay(now) + "\n")
 	}
 
 	b.WriteString("\n💎 *Mutiara Hari Ini*\n")
@@ -224,41 +261,6 @@ func (s *CronService) buildNightMessage(now time.Time) string {
 
 	sunnah := s.sunnahEngine.GetRandomSleepSunnah()
 	return fmt.Sprintf("🌙 *Sunnah Sebelum Tidur* 🌙\n\n*%s*\n\n%s\n\nSemoga kita semua istiqamah dalam mengamalkan sunnah Nabi SAW. 🤲", sunnah.Title, sunnah.Message)
-}
-
-func ramadhanStartDate() time.Time {
-	if v := strings.TrimSpace(os.Getenv("RAMADHAN_DATE")); v != "" {
-		if t, err := time.ParseInLocation("2006-01-02", v, time.Local); err == nil {
-			return t
-		}
-		log.Printf("Invalid RAMADHAN_DATE %q, using default", v)
-	}
-	// Default: 1 Ramadan 1448 H ≈ 8 Februari 2027
-	return time.Date(2027, 2, 8, 0, 0, 0, 0, time.Local)
-}
-
-// ramadhanLine returns the countdown / "hari ke-N" line for the morning digest,
-// or "" when Ramadhan is more than 100 days away or already over.
-func ramadhanLine(start, now time.Time) string {
-	startDay := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, now.Location())
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	// Round to absorb DST/zone offsets so the result is a whole day count.
-	days := int(math.Round(startDay.Sub(today).Hours() / 24))
-
-	switch {
-	case days > 100:
-		return ""
-	case days > 1:
-		return fmt.Sprintf("🌙 Insya Allah Ramadhan tinggal *%d hari lagi*. Yuk persiapkan diri!", days)
-	case days == 1:
-		return "🌙 Insya Allah *besok* hari pertama Ramadhan. Marhaban ya Ramadhan!"
-	case days == 0:
-		return "🌙 *Ramadhan Mubarak!* Hari ini hari pertama Ramadhan."
-	case -days+1 <= 30:
-		return fmt.Sprintf("🌙 *Ramadhan hari ke-%d* — semoga puasa dan tilawah kita diterima.", -days+1)
-	default:
-		return ""
-	}
 }
 
 func formatList(items []string) string {
