@@ -8,5 +8,6 @@ type BotRepository interface {
 	DailyProgressRepository
 	BadgeRepository
 	DMSubscriptionRepository
+	ReadingReminderRepository
 	InitDatabase(ctx context.Context) error
 }

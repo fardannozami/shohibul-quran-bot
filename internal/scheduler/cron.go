@@ -24,6 +24,7 @@ const (
 	NotifPagi      = "pagi"      // 07:00 — ayat/hadist, kajian, countdown Ramadhan, pengingat dhuha
 	NotifPengingat = "pengingat" // 18:00 — mention member yang belum laporan
 	NotifMalam     = "malam"     // 21:00 — sunnah tidur / malam Jum'at
+	NotifPersonal  = "personal"  // 07:00-18:00 (jam acak) — pengingat baca Qur'an via DM bagi yang opt-in
 )
 
 type CronService struct {
@@ -51,6 +52,12 @@ func NewCronService(client *whatsmeow.Client, repo domain.BotRepository, motEngi
 }
 
 func (s *CronService) Start(ctx context.Context) {
+	// Pengingat personal hanya dikirim ke user yang sudah chat bot duluan
+	// (#pengingat), jadi tidak bergantung pada konfigurasi grup.
+	if s.enabled(NotifPersonal) {
+		go s.runPersonalReminders(ctx)
+	}
+
 	if len(s.groupIDs) == 0 {
 		log.Println("No group IDs configured, skipping cron jobs")
 		return
@@ -124,10 +131,10 @@ func (s *CronService) executeReminder(ctx context.Context) {
 		}
 
 		if len(reported) > 0 {
-			msg := fmt.Sprintf("Assalamu'alaikum, udah jam 18:00 nih.\nMasyaAllah, yang sudah lapor ngaji hari ini: %s\n\nBagi yang belum, yuk sempatkan baca Al-Qur'an hari ini ya!\nKetik: *Alhamdulillah 1 juz*", formatList(reported))
+			msg := fmt.Sprintf("Assalamu'alaikum, udah jam 18:00 nih.\nMasyaAllah, yang sudah lapor ngaji hari ini: %s\n\nBagi yang belum, yuk sempatkan baca Al-Qur'an hari ini ya!\nKetik: *Alhamdulillah 1 juz*"+personalReminderInfo, formatList(reported))
 			s.sendToGroup(ctx, gid, msg, jids)
 		} else {
-			msg := "Assalamu'alaikum, udah jam 18:00 nih.\nBelum ada laporan ngaji hari ini. Yuk sempatkan baca Al-Qur'an hari ini ya!\nKetik: *Alhamdulillah 1 juz*"
+			msg := "Assalamu'alaikum, udah jam 18:00 nih.\nBelum ada laporan ngaji hari ini. Yuk sempatkan baca Al-Qur'an hari ini ya!\nKetik: *Alhamdulillah 1 juz*" + personalReminderInfo
 			s.sendToGroup(ctx, gid, msg, nil)
 		}
 	}
