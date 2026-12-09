@@ -95,7 +95,9 @@ Bot hanya merespon perintah berikut di dalam grup yang telah dikonfigurasi (`GRO
 - **Countdown & Checklist**: Mulai H-100, pesan pagi menampilkan countdown dan satu tips persiapan Ramadhan secara bergiliran.
 - **Milestone**: Pesan khusus di H-60, H-30, H-10, dan H-1 lengkap dengan rekap total tilawah grup.
 - **Tantangan Pemanasan**: Selama `RAMADHAN_WARMUP_DAYS` hari (default 60) sebelum Ramadhan, cek klasemen dengan `#pemanasan`. Yang aktif tilawah minimal 80% hari pemanasan meraih badge 🌱 *Siap Ramadhan*.
+- **Amalan Rajab & Sya'ban**: Setiap pukul 19:00, dari malam 1 Rajab s.d. malam 1 Ramadhan, bot mengirim pengingat amalan hari itu ke grup, plus pengingat puasa sunnah Senin-Kamis/Ayyamul Bidh untuk besok.
 - Atur tanggal 1 Ramadhan lewat `RAMADHAN_DATE` (default `2027-02-08`).
+- Atur tanggal 1 Rajab dan 1 Sya'ban lewat `RAJAB_DATE` (default `2026-12-10`) dan `SYABAN_DATE` (default `2027-01-09`), sesuai KHGT Muhammadiyah 1448 H.
 
 ### Fitur Gamifikasi 🏅
 - **Points & Achievements**: Dapatkan poin dan badge unik dengan menjaga streak dan aktif melapor.

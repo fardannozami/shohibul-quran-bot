@@ -22,6 +22,7 @@ import (
 const (
 	NotifPagi      = "pagi"      // 07:00 — ayat/hadist, kajian, countdown & persiapan Ramadhan, pengingat dhuha
 	NotifPengingat = "pengingat" // 18:00 — mention member yang belum laporan
+	NotifAmalan    = "amalan"    // 19:00 — amalan Rajab & Sya'ban menuju Ramadhan
 	NotifMalam     = "malam"     // 21:00 — sunnah tidur / malam Jum'at
 	NotifPersonal  = "personal"  // 07:00-18:00 (jam acak) — pengingat baca Qur'an via DM bagi yang opt-in
 )
@@ -62,13 +63,17 @@ func (s *CronService) Start(ctx context.Context) {
 		return
 	}
 
-	// Broadcast dibatasi 3 slot per hari agar grup tidak dibanjiri pesan bot:
-	// pagi (07:00), pengingat laporan (18:00), dan malam (21:00).
+	// Broadcast dibatasi agar grup tidak dibanjiri pesan bot: pagi (07:00),
+	// pengingat laporan (18:00), amalan (19:00, hanya Rajab & Sya'ban), dan
+	// malam (21:00).
 	if s.enabled(NotifPagi) {
 		go s.runDailyJob(ctx, 7, 0, "morning digest", s.executeMorningDigest)
 	}
 	if s.enabled(NotifPengingat) {
 		go s.runDailyJob(ctx, 18, 0, "daily reminder", s.executeReminder)
+	}
+	if s.enabled(NotifAmalan) {
+		go s.runDailyJob(ctx, 19, 0, "amalan reminder", s.executeAmalanReminder)
 	}
 	if s.enabled(NotifMalam) {
 		go s.runDailyJob(ctx, 21, 0, "night message", s.executeNightMessage)
@@ -238,6 +243,17 @@ func (s *CronService) buildMorningDigest(now time.Time) string {
 	}
 	b.WriteString("\n\n📖 Selamat tilawah, semoga istiqamah hari ini! 🤲")
 	return b.String()
+}
+
+// executeAmalanReminder mengirim pengingat amalan Rajab/Sya'ban pukul 19:00.
+// Di luar malam 1 Rajab s.d. malam 1 Ramadhan tidak ada pesan yang dikirim.
+func (s *CronService) executeAmalanReminder(ctx context.Context) {
+	msg := ramadhan.EveningAmalan(time.Now())
+	if msg == "" {
+		return
+	}
+	log.Println("Executing amalan reminder...")
+	s.broadcast(ctx, msg)
 }
 
 // executeNightMessage mengirim konten malam Jum'at pada hari Kamis, dan

@@ -23,7 +23,7 @@ type Config struct {
 	ReplyDelayMaxMs     int  // Maximum delay before reply (milliseconds), 0 = use min as fixed
 	ShowTyping          bool // Show typing indicator during delay
 	// DisabledNotifs holds scheduled notification slots turned off via
-	// DISABLED_NOTIFS (comma separated: pagi, pengingat, malam, personal).
+	// DISABLED_NOTIFS (comma separated: pagi, pengingat, amalan, malam, personal).
 	DisabledNotifs map[string]bool
 }
 
