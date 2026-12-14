@@ -15,9 +15,12 @@ import (
 )
 
 // maxSummaryRunes is the maximum length of the summarized tafsir text
-// produced by the non-AI fallback. It is generous enough for a multi-ayah
-// range so the text ends naturally instead of being chopped early.
+// produced by the non-AI fallback for a single ayah.
 const maxSummaryRunes = 1200
+
+// maxRangeSummaryRunes caps the non-AI fallback for an ayah range, which
+// covers more material than a single ayah.
+const maxRangeSummaryRunes = 2000
 
 // aiSummarizer produces a natural-language Indonesian summary of tafsir text.
 type aiSummarizer interface {
@@ -136,8 +139,8 @@ func (e *Engine) aiOrFallback(ctx context.Context, surahNum, startAyah, endAyah 
 }
 
 // summarizeRangeFallback builds a heuristic summary spanning the ayah range by
-// taking the first two sentences of the first verse and the first meaningful
-// sentence of each subsequent verse.
+// taking the first three sentences of the first verse and the first two
+// meaningful sentences of each subsequent verse.
 func summarizeRangeFallback(inRange []AyahTafsir, startAyah int) string {
 	var sentences []string
 	for _, a := range inRange {
@@ -147,31 +150,27 @@ func summarizeRangeFallback(inRange []AyahTafsir, startAyah int) string {
 			continue
 		}
 
-		parts := splitSentences(clean)
+		parts := dropCrossReferences(splitSentences(clean))
 		if a.Ayah == startAyah {
 			// Keep a fuller intro for the first verse of the range.
-			if len(parts) > 2 {
-				parts = parts[:2]
+			if len(parts) > 3 {
+				parts = parts[:3]
 			}
 			sentences = append(sentences, parts...)
 			continue
 		}
 
-		// For the rest, take only the first meaningful sentence, skipping
-		// cross-reference notes like "Lihat Tafsir Alif Lam Mim...".
-		for _, s := range parts {
-			if lihatTafsirRegex.MatchString(s) {
-				continue
-			}
-			sentences = append(sentences, s)
-			break
+		// For the rest, take the first two meaningful sentences.
+		if len(parts) > 2 {
+			parts = parts[:2]
 		}
+		sentences = append(sentences, parts...)
 	}
 
 	if len(sentences) == 0 {
 		return ""
 	}
-	return truncateAtWordBoundary(strings.Join(sentences, " "), maxSummaryRunes)
+	return truncateAtWordBoundary(strings.Join(sentences, " "), maxRangeSummaryRunes)
 }
 
 // fetchSurahTafsir fetches and caches the full tafsir of a surah.
@@ -237,13 +236,29 @@ func summarize(teks string) string {
 		return ""
 	}
 
-	sentences := splitSentences(clean)
-	if len(sentences) > 4 {
-		sentences = sentences[:4]
+	sentences := dropCrossReferences(splitSentences(clean))
+	if len(sentences) > 6 {
+		sentences = sentences[:6]
 	}
 
 	summary := strings.Join(sentences, " ")
 	return truncateAtWordBoundary(summary, maxSummaryRunes)
+}
+
+// dropCrossReferences removes cross-reference notes like "Lihat Tafsir Alif
+// Lam Mim..." which carry no meaning on their own. When the tafsir is nothing
+// but such notes, the sentences are kept so the summary is not empty.
+func dropCrossReferences(sentences []string) []string {
+	var kept []string
+	for _, s := range sentences {
+		if !lihatTafsirRegex.MatchString(s) {
+			kept = append(kept, s)
+		}
+	}
+	if len(kept) == 0 {
+		return sentences
+	}
+	return kept
 }
 
 // splitSentences splits text into individual printable sentences.
