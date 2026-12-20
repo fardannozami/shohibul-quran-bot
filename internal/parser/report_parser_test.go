@@ -261,6 +261,58 @@ func TestParseSingleAyah(t *testing.T) {
 	}
 }
 
+func TestParseSurahAliImranNotConfusedWithAlIsra(t *testing.T) {
+	p := NewReportParser()
+
+	tests := []struct {
+		message    string
+		surah      string
+		start, end int
+		pages      int
+	}{
+		{"alhamdulillah surat ali imron ayat 92 - 132", "Ali 'Imran", 92, 132, 5},
+		{"alhamdulillah surat ali 'imron ayat 92 - 132", "Ali 'Imran", 92, 132, 5},
+		{"alhamdulillah surat ali ‘imron ayat 92 - 132", "Ali 'Imran", 92, 132, 5},
+		{"alhamdulillah surat ali ’imron ayat 92 - 132", "Ali 'Imran", 92, 132, 5},
+		{"alhamdulillah surat ali imron", "Ali 'Imran", 1, 200, 0},
+		{"alhamdulillah ali imron", "Ali 'Imran", 1, 200, 0},
+		{"alhamdulillah surat al isra ayat 1 - 10", "Al-Isra'", 1, 10, 0},
+		{"alhamdulillah surat isra 1 - 10", "Al-Isra'", 1, 10, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.message, func(t *testing.T) {
+			results := p.Parse(tt.message)
+			if len(results) != 1 {
+				t.Fatalf("want 1 result, got %d: %+v", len(results), results)
+			}
+			r := results[0]
+			if r.SurahName != tt.surah || r.StartAyah != tt.start || r.EndAyah != tt.end {
+				t.Errorf("got %s %d-%d, want %s %d-%d", r.SurahName, r.StartAyah, r.EndAyah, tt.surah, tt.start, tt.end)
+			}
+			if tt.pages > 0 && r.Pages != tt.pages {
+				t.Errorf("got %d pages, want %d", r.Pages, tt.pages)
+			}
+		})
+	}
+}
+
+func TestFindSurahNumberAmbiguousPrefix(t *testing.T) {
+	// "ali" prefixes both Al-Isra' and Ali 'Imran; it must not silently pick one.
+	if got := FindSurahNumber("ali"); got != 0 {
+		t.Errorf("FindSurahNumber(\"ali\") = %d; want 0 (ambiguous)", got)
+	}
+	// Unambiguous prefixes must keep working.
+	for input, want := range map[string]int{
+		"yasi": 36,
+		"isr":  17,
+	} {
+		if got := FindSurahNumber(input); got != want {
+			t.Errorf("FindSurahNumber(%q) = %d; want %d", input, got, want)
+		}
+	}
+}
+
 func TestParseCrossSurahAyahRange(t *testing.T) {
 	p := NewReportParser()
 

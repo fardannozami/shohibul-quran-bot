@@ -420,15 +420,19 @@ func (p *ReportParser) extractJuz(message *string) []ParseResult {
 
 func (p *ReportParser) extractSurahAyah(message *string) []ParseResult {
 	sep := `\s*(?:-+|s/d|sampai|sd|ke|dari)\s*`
+	// Name class includes straight and curly apostrophes (U+2018/U+2019).
+	// Greedy capture in the optional-number pattern keeps the full name
+	// ("ali imron" instead of "ali"); a trailing "ayat" may be included and is
+	// handled by the candidate search below.
 	patterns := []string{
-		`(?i)(?:surat|surah)\s+([a-z\s'-]+?)(?:\s+(?:ayat\s+)?(\d+)(?:` + sep + `(\d+))?)?(?:[\s.,!?;:()\[\]"]|$)`,
-		`(?i)\b([a-z][a-z\s'-]{2,}?)\s+ayat\s+(\d+)(?:` + sep + `(\d+))?(?:[\s.,!?;:()\[\]"]|$)`,
-		`(?i)(?:baca|tilawah|membaca)\s+([a-z][a-z\s'-]{2,}?)\s+(\d+)(?:` + sep + `(\d+))?(?:[\s.,!?;:()\[\]"]|$)`,
-		`(?i)\b([a-z][a-z\s'-]{2,}?)\s+(\d+)(?:` + sep + `(\d+))(?:[\s.,!?;:()\[\]"]|$)`,
+		`(?i)(?:surat|surah)\s+([a-z\s'\x{2018}\x{2019}-]+)(?:\s+(?:ayat\s+)?(\d+)(?:` + sep + `(\d+))?)?(?:[\s.,!?;:()\[\]"]|$)`,
+		`(?i)\b([a-z][a-z\s'\x{2018}\x{2019}-]{2,}?)\s+ayat\s+(\d+)(?:` + sep + `(\d+))?(?:[\s.,!?;:()\[\]"]|$)`,
+		`(?i)(?:baca|tilawah|membaca)\s+([a-z][a-z\s'\x{2018}\x{2019}-]{2,}?)\s+(\d+)(?:` + sep + `(\d+))?(?:[\s.,!?;:()\[\]"]|$)`,
+		`(?i)\b([a-z][a-z\s'\x{2018}\x{2019}-]{2,}?)\s+(\d+)(?:` + sep + `(\d+))(?:[\s.,!?;:()\[\]"]|$)`,
 		// Single ayah, e.g. "al-baqarah 255". The empty group keeps the end-ayah
 		// index aligned; numbers followed by a unit are rejected below.
-		`(?i)\b([a-z][a-z\s'-]{2,}?)\s+(\d+)()(?:[\s.,!?;:()\[\]"]|$)`,
-		`(?i)\b([a-z][a-z\s'-]{2,}?)(?:[\s.,!?;:()\[\]"]|$)`,
+		`(?i)\b([a-z][a-z\s'\x{2018}\x{2019}-]{2,}?)\s+(\d+)()(?:[\s.,!?;:()\[\]"]|$)`,
+		`(?i)\b([a-z][a-z\s'\x{2018}\x{2019}-]{2,})(?:[\s.,!?;:()\[\]"]|$)`,
 	}
 	const singleAyahPattern = 4
 	// A number followed by a decimal part or a unit ("yasin 1,5 jam",
@@ -450,16 +454,8 @@ func (p *ReportParser) extractSurahAyah(message *string) []ParseResult {
 			}
 
 			fullCapturedName := strings.TrimSpace((*message)[loc[2]:loc[3]])
-			surahNum := 0
 			words := strings.Fields(fullCapturedName)
-			
-			for i := 0; i < len(words); i++ {
-				candidate := strings.Join(words[i:], " ")
-				surahNum = FindSurahNumber(candidate)
-				if surahNum > 0 {
-					break
-				}
-			}
+			surahNum := findSurahInWords(words)
 
 			if surahNum > 0 {
 				officialName := GetSurahName(surahNum)
@@ -503,6 +499,21 @@ func (p *ReportParser) extractSurahAyah(message *string) []ParseResult {
 		}
 	}
 	return results
+}
+
+// findSurahInWords finds the longest contiguous run of words that resolves to
+// a surah number, so a captured name like "alhamdulillah ali imron ayat" still
+// resolves to "ali imron" (Ali 'Imran) instead of a shorter misleading match.
+func findSurahInWords(words []string) int {
+	for n := len(words); n >= 1; n-- {
+		for i := 0; i+n <= len(words); i++ {
+			candidate := strings.Join(words[i:i+n], " ")
+			if num := FindSurahNumber(candidate); num > 0 {
+				return num
+			}
+		}
+	}
+	return 0
 }
 
 // FormatSurahInfo returns a formatted string like "Surat Al-Baqarah ayat 1-30 (5 halaman)"

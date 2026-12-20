@@ -261,7 +261,8 @@ func sanitizeSurahName(name string) string {
 	name = strings.ToLower(name)
 	name = strings.ReplaceAll(name, "-", "")
 	name = strings.ReplaceAll(name, "'", "")
-	name = strings.ReplaceAll(name, "’", "") // curly apostrophe
+	name = strings.ReplaceAll(name, "’", "") // right curly apostrophe
+	name = strings.ReplaceAll(name, "‘", "") // left curly apostrophe
 	name = strings.ReplaceAll(name, " ", "")
 	return name
 }
@@ -304,36 +305,32 @@ func FindSurahNumber(input string) int {
 	}
 
 	// 3. Prefix Match
-	// We pick the shortest target that matches the prefix to be more exact
+	// Accept a prefix only when it resolves to a single surah. A short prefix
+	// like "ali" matches both Al-Isra' and Ali 'Imran; silently picking the
+	// shortest candidate used to produce a ghost Al-Isra' result.
 	if len(sanitized) >= 3 {
-		bestPrefixMatch := 0
-		shortestLen := 999
+		matches := make(map[int]bool)
 
 		for i, surah := range SurahList {
 			official := sanitizeSurahName(surah)
 			if strings.HasPrefix(official, sanitized) {
-				if len(official) < shortestLen {
-					shortestLen = len(official)
-					bestPrefixMatch = i + 1
-				} else if len(official) == shortestLen && (bestPrefixMatch == 0 || i+1 < bestPrefixMatch) {
-					bestPrefixMatch = i + 1
-				}
+				matches[i+1] = true
 			}
 		}
 
 		for alias, num := range surahAliases {
 			if strings.HasPrefix(alias, sanitized) {
-				if len(alias) < shortestLen {
-					shortestLen = len(alias)
-					bestPrefixMatch = num
-				} else if len(alias) == shortestLen && (bestPrefixMatch == 0 || num < bestPrefixMatch) {
-					bestPrefixMatch = num
-				}
+				matches[num] = true
 			}
 		}
 
-		if bestPrefixMatch > 0 {
-			return bestPrefixMatch
+		if len(matches) == 1 {
+			for num := range matches {
+				return num
+			}
+		}
+		if len(matches) > 1 {
+			return 0
 		}
 	}
 
